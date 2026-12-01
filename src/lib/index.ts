@@ -49,3 +49,11 @@ export type {
 	PdfGapContext,
 	PdfRegionRenderState
 } from './pdf-viewer/regions.js';
+
+// Share one parsed PDF across viewers and independent snippets.
+export {
+	createPdfDocumentResource,
+	type PdfDocumentResource
+} from './pdf-viewer/documentResource.js';
+export { default as PdfSnippet } from './PdfSnippet.svelte';
+export type { PdfSnippetRegion } from './pdf-viewer/snippetGeometry.js';
