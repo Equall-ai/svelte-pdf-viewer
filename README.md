@@ -712,3 +712,40 @@ Use it to drive application-owned placeholders or shimmers while switching evide
 - `idle`: full-document mode. `error` is null outside the error state.
 
 Equivalent replacement region arrays do not start a new cycle. Obsolete requests cannot emit ready for a newer selection or source. Cancelled hidden-range reveals settle back to the retained visible view. Ordinary scrolling does not start a new region request. `gap.pending` still describes divider actions; it is not a rendering-readiness signal.
+
+### Shared document snippets
+
+`PdfViewer` exposes its `documentResource` through `getPdfViewerContext()`. Pass that
+resource to any number of `PdfSnippet` components, including cards outside the
+viewer subtree. All consumers share the same lazy PDF.js parse and worker.
+
+```svelte
+<script lang="ts">
+	import { getPdfViewerContext, PdfSnippet } from '@equall-ai/svelte-pdf-viewer';
+	const viewer = getPdfViewerContext();
+</script>
+
+<PdfSnippet
+	resource={viewer.documentResource}
+	region={{ page: 1, x_min: 10, x_max: 90, y_min: 20, y_max: 30 }}
+	label="Supporting passage"
+/>
+```
+
+Regions use **top-origin percentages (0–100) in the page's intrinsic visual
+orientation**, matching `PdfRegion` and normalized bounding boxes. Page numbers are
+one-based. `contextPadding` adds PDF points above/below the cited bounds (default
+24). Width follows the component's container; intrinsic page rotation and device
+pixel ratio apply equally to the PDF and highlight. CSS custom properties
+`--pdf-snippet-highlight-border` and `--pdf-snippet-highlight-fill` control styling.
+
+`active={false}` cancels pending rendering and retains the completed raster for
+view switching. `onclick` makes the passage keyboard-selectable; `onRender` reports
+image readiness and loading/error layout changes for parent canvas repainting.
+Failed loads display a retry control. Snippets do not dispose their borrowed
+resource. The provider disposes it when its source changes or it unmounts.
+
+For standalone snippets, call `createPdfDocumentResource(source)` once and pass it
+to each card. The owner must call `await resource.destroy()` when finished. `load()`
+shares pending/successful parses; `retry()` restarts only failed parses. Binary
+sources are copied before worker transfer, so caller buffers remain reusable.

@@ -1,6 +1,7 @@
 /**
  * PDF Viewer Context - Shared state between toolbar and renderer
  */
+import type { PdfDocumentResource } from '$lib/pdf-viewer/documentResource.js';
 import { getContext, setContext } from 'svelte';
 import type { BoundingBox } from './BoundingBoxLayer.js';
 import type { PdfAnchorObserver, PdfDocumentAnchorObserver } from './overlayAnchor.js';
@@ -109,6 +110,8 @@ export interface PdfViewerActions {
 }
 
 export interface PdfViewerContext {
+	/** Borrowed resource; its PdfViewer provider owns disposal. */
+	readonly documentResource: PdfDocumentResource;
 	/** Observe surface-relative positions, including offscreen anchors. */
 	observeDocumentAnchor: PdfDocumentAnchorObserver;
 	/** Internal renderer lifecycle registration for document anchors. */

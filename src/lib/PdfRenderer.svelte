@@ -10,7 +10,10 @@
 		type PdfViewerActions,
 		type PdfSource
 	} from './pdf-viewer/context.js';
-	import { getPdfJs, getPdfWasmUrl, getPdfWorker } from './pdf-viewer/pdfjs-singleton.js';
+	import {
+		createPdfDocumentResource,
+		type PdfDocumentResource
+	} from '$lib/pdf-viewer/documentResource.js';
 	import { PdfPresentationMode } from './pdf-viewer/PdfPresentationMode.js';
 	import { rendererStyles } from './pdf-viewer/renderer-styles.js';
 	import BoundingBoxOverlay from './pdf-viewer/BoundingBoxOverlay.svelte';
@@ -85,7 +88,15 @@
 	} = context;
 
 	// Use prop src if provided, otherwise fall back to context src (via getter for reactivity)
-	let src = $derived(srcProp ?? context.src);
+	const resource = $derived(
+		srcProp === undefined ? context.documentResource : createPdfDocumentResource(srcProp)
+	);
+	$effect(() => {
+		const owned = srcProp === undefined ? null : resource;
+		return () => {
+			void owned?.destroy().catch(() => {});
+		};
+	});
 	// Get bounding boxes from context - use $derived.by to ensure getter is tracked
 	let boundingBoxes = $derived.by(() => context.boundingBoxes);
 
@@ -99,7 +110,6 @@
 	let detachSurface: (() => void) | undefined;
 	let detachDocumentAnchors: (() => void) | undefined;
 	let loadGeneration = 0;
-	let loadingTask: import('pdfjs-dist/legacy/build/pdf.mjs').PDFDocumentLoadingTask | null = null;
 	const effectiveMarginWidth = $derived(
 		margin && Number.isFinite(marginWidth) ? Math.max(0, marginWidth) : 0
 	);
@@ -125,12 +135,10 @@
 		element.slot = name;
 	}
 
-	async function loadPdf(source: PdfSource) {
+	async function loadPdf(resource: PdfDocumentResource) {
 		if (!BROWSER || !scrollContainerEl) return;
 
 		const generation = ++loadGeneration;
-		void loadingTask?.destroy().catch(() => {});
-		loadingTask = null;
 		viewerState.loading = true;
 		viewerState.pageDimensions = new Map();
 		viewerState.error = null;
@@ -150,9 +158,6 @@
 		let newViewer: import('./pdf-viewer/PDFViewerCore.js').PDFViewerCore | null = null;
 
 		try {
-			const pdfjs = await getPdfJs();
-			if (!pdfjs || generation !== loadGeneration) return;
-
 			const { PDFViewerCore } = await import('./pdf-viewer/PDFViewerCore.js');
 			const { FindController } = await import('./pdf-viewer/FindController.js');
 			const { EventBus } = await import('./pdf-viewer/EventBus.js');
@@ -223,51 +228,29 @@
 				viewerState.searchTotal = matchesCount.total;
 			});
 
-			// Handle different source types
-			let documentSource: string | { data: ArrayBuffer } | { data: Uint8Array };
-
-			if (typeof source === 'string') {
-				// URL string
-				documentSource = source;
-				_setSrcDataForDownload(null); // URL doesn't need copying
-			} else if (source instanceof Blob) {
-				// Convert Blob to ArrayBuffer
-				const arrayBuffer = await source.arrayBuffer();
-				if (generation !== loadGeneration) {
-					newViewer.destroy();
-					return;
-				}
-				_setSrcDataForDownload(arrayBuffer.slice(0)); // Store a copy for download
-				documentSource = { data: arrayBuffer };
-			} else if (source instanceof ArrayBuffer) {
-				_setSrcDataForDownload(source.slice(0)); // Store a copy before PDF.js detaches it
-				documentSource = { data: source };
-			} else if (source instanceof Uint8Array) {
-				_setSrcDataForDownload(new Uint8Array(source).buffer.slice(0) as ArrayBuffer); // Store a copy for download
-				documentSource = { data: source };
-			} else {
-				throw new Error('Invalid PDF source type');
-			}
-
-			// Pass the singleton worker explicitly so doc.destroy() won't tear it down
-			const worker = getPdfWorker();
-			const docParams: Record<string, unknown> =
-				typeof documentSource === 'string' ? { url: documentSource } : { ...documentSource };
-			if (worker) docParams.worker = worker;
-			docParams.wasmUrl = getPdfWasmUrl();
-			const nextLoadingTask = pdfjs.getDocument(docParams);
-			loadingTask = nextLoadingTask;
-			const loadedPdfDocument = await nextLoadingTask.promise;
+			const source = resource.source;
+			const downloadData =
+				source instanceof Blob
+					? await source.arrayBuffer()
+					: source instanceof ArrayBuffer
+						? source.slice(0)
+						: source instanceof Uint8Array
+							? new Uint8Array(source).buffer
+							: null;
 			if (generation !== loadGeneration) {
 				newViewer.destroy();
-				await loadedPdfDocument.destroy();
+				return;
+			}
+			_setSrcDataForDownload(downloadData);
+			const loadedPdfDocument = await resource.load();
+			if (generation !== loadGeneration) {
+				newViewer.destroy();
 				return;
 			}
 
 			await newViewer.setDocument(loadedPdfDocument);
 			if (generation !== loadGeneration) {
 				newViewer.destroy();
-				await loadedPdfDocument.destroy();
 				return;
 			}
 			nextFindController.setDocument(loadedPdfDocument);
@@ -495,9 +478,10 @@
 
 	// Load PDF when src changes
 	$effect(() => {
-		if (BROWSER && src && scrollContainerEl && mounted) {
+		const current = resource;
+		if (BROWSER && current.source && scrollContainerEl && mounted) {
 			untrack(() => {
-				void loadPdf(src);
+				void loadPdf(current);
 			});
 		}
 	});
@@ -532,7 +516,6 @@
 
 	onDestroy(() => {
 		loadGeneration++;
-		void loadingTask?.destroy().catch(() => {});
 		detachAnchorObserver?.();
 		detachDocumentAnchors?.();
 		detachSurface?.();

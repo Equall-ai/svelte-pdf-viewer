@@ -5,6 +5,7 @@
 </script>
 
 <script lang="ts">
+	import { createPdfDocumentResource } from '$lib/pdf-viewer/documentResource.js';
 	import type { Snippet } from 'svelte';
 	import { onDestroy } from 'svelte';
 	import {
@@ -81,6 +82,15 @@
 		currentPage = $bindable(1),
 		children
 	}: Props = $props();
+
+	// The provider owns parsing; renderers and snippets only borrow the resource.
+	const documentResource = $derived(createPdfDocumentResource(src));
+	$effect(() => {
+		const resource = documentResource;
+		return () => {
+			void resource.destroy().catch(() => {});
+		};
+	});
 
 	// Keep a copy of binary source data for download (PDF.js transfers/detaches ArrayBuffers)
 	// This is set by PdfRenderer before it passes data to PDF.js
@@ -200,6 +210,9 @@
 		_registerDocumentAnchorObserver: documentAnchors.attach,
 		_observeAnchor: anchors.observe,
 		_registerAnchorObserver: anchors.attach,
+		get documentResource() {
+			return documentResource;
+		},
 		state: viewerState,
 		actions,
 		get src() {
@@ -290,7 +303,7 @@
 	{:else}
 		<!-- Default layout if no children provided -->
 		{#await import('./PdfRenderer.svelte') then { default: Renderer }}
-			<Renderer {src} />
+			<Renderer />
 		{/await}
 	{/if}
 </div>
