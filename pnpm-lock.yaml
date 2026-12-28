@@ -79,7 +79,7 @@ importers:
         specifier: ^8.47.0
         version: 8.48.0(eslint@9.39.1(jiti@2.6.1))(typescript@5.9.3)
       vite:
-        specifier: ^8.0.0
+        specifier: ^8.3.7
         version: 8.3.7(@types/node@22.19.1)(jiti@2.6.1)
       vitest:
         specifier: ^4.1.6
